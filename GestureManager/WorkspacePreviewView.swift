@@ -5,6 +5,20 @@ internal import UniformTypeIdentifiers
 struct WorkspacePreviewView: View {
     @ObservedObject var previewManager: PreviewManager
 
+    private struct WorkspaceWindowGroup: Identifiable {
+        let workspace: String
+        let windows: [AeroWindow]
+        var id: String { workspace }
+    }
+
+    /// App switcher windows grouped by their workspace, in workspace order.
+    private var windowGroups: [WorkspaceWindowGroup] {
+        let grouped = Dictionary(grouping: previewManager.openWindows) { $0.workspace }
+        return WorkspaceOrder.sorted(Array(grouped.keys)).map {
+            WorkspaceWindowGroup(workspace: $0, windows: grouped[$0] ?? [])
+        }
+    }
+
     private var computedWorkspaceHeight: CGFloat {
         let maxAppCount = previewManager.workspaceApps.values.map { $0.count }.max() ?? 0
         let safeAppCount = CGFloat(max(maxAppCount, 1))
@@ -16,16 +30,36 @@ struct WorkspacePreviewView: View {
     var body: some View {
         VStack(spacing: 0) {
             if previewManager.windowSwitcherMode {
-                // APP SWITCHER
-                HStack(alignment: .center, spacing: 16) {
-                    ForEach(previewManager.openWindows, id: \.windowID) { win in
-                        WindowColumn(
-                            window: win,
-                            isSelected: win.windowID == previewManager.selectedWindowID
-                        )
-                        .onTapGesture {
-                            previewManager.switchToWindow(win.windowID)
+                // APP SWITCHER - one container per workspace, in workspace order
+                HStack(alignment: .top, spacing: 16) {
+                    ForEach(windowGroups) { group in
+                        let containsSelection = group.windows.contains {
+                            $0.windowID == previewManager.selectedWindowID
                         }
+
+                        VStack(spacing: 10) {
+                            Text(group.workspace)
+                                .font(.system(size: 20, weight: .black))
+                                .foregroundColor(containsSelection ? Color(nsColor: .headerTextColor) : Color(nsColor: .secondaryLabelColor))
+                                .shadow(color: Color.black.opacity(containsSelection ? 0.2 : 0.1), radius: containsSelection ? 4 : 2, x: 0, y: 1)
+                                .frame(maxWidth: .infinity)
+
+                            HStack(alignment: .center, spacing: 12) {
+                                ForEach(group.windows, id: \.windowID) { win in
+                                    WindowColumn(
+                                        window: win,
+                                        isSelected: win.windowID == previewManager.selectedWindowID
+                                    )
+                                    .onTapGesture {
+                                        previewManager.switchToWindow(win.windowID)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.top, 16)
+                        .padding(.bottom, 12)
+                        .padding(.horizontal, 12)
+                        .background(containsSelection ? Color(white: 0.25).opacity(0.6) : Color.clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
                 }
                 .padding(.vertical, 20)
@@ -35,35 +69,25 @@ struct WorkspacePreviewView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                 
             } else {
-                let workspaces = previewManager.workspaceApps.keys.sorted()
+                let workspaces = WorkspaceOrder.sorted(Array(previewManager.workspaceApps.keys))
                 let dynamicAppsHeight = computedWorkspaceHeight
-                
-                // WORKSPACE SWITCHER
-                VStack(alignment: .center, spacing: 0) {
-                    // Row 1: Titles
-                    HStack(alignment: .center, spacing: 16) {
-                        ForEach(workspaces, id: \.self) { ws in
-                            let isSelected = (ws == previewManager.selectedWorkspace)
-                            
+
+                // WORKSPACE SWITCHER - same container look as the app switcher
+                HStack(alignment: .top, spacing: 16) {
+                    ForEach(workspaces, id: \.self) { ws in
+                        let isSelected = (ws == previewManager.selectedWorkspace)
+
+                        VStack(spacing: 10) {
                             Text(ws)
-                                .font(.system(size: 24, weight: .black))
+                                .font(.system(size: 20, weight: .black))
                                 .foregroundColor(isSelected ? Color(nsColor: .headerTextColor) : Color(nsColor: .secondaryLabelColor))
                                 // This shadow serves as a legibility safety net on extreme light backgrounds
                                 .shadow(color: Color.black.opacity(isSelected ? 0.2 : 0.1), radius: isSelected ? 4 : 2, x: 0, y: 1)
-                                .frame(width: 110, alignment: .center)
-                        }
-                    }
-                    .padding(.top, 24)
-                    .padding(.bottom, 28)
-                    
-                    // Row 2: Icons
-                    HStack(alignment: .top, spacing: 16) {
-                        ForEach(workspaces, id: \.self) { ws in
-                            let isCurrentWorkspace = (ws == previewManager.selectedWorkspace)
-                            
+                                .frame(maxWidth: .infinity)
+
                             VStack(spacing: 0) {
                                 Spacer(minLength: 0)
-                                
+
                                 VStack(spacing: 12) {
                                     let apps = previewManager.workspaceApps[ws] ?? []
                                     if apps.isEmpty {
@@ -74,28 +98,29 @@ struct WorkspacePreviewView: View {
                                         ForEach(Array(apps.enumerated()), id: \.offset) { _, appName in
                                             AppIconView(
                                                 appName: appName,
-                                                isSelected: isCurrentWorkspace,
+                                                isSelected: isSelected,
                                                 size: 64
                                             )
                                         }
                                     }
                                 }
-                                
+
                                 Spacer(minLength: 0)
                             }
-                            .padding(.vertical, 16)
-                            .padding(.horizontal, 12)
-                            .frame(width: 110, height: dynamicAppsHeight)
-                            .background(isCurrentWorkspace ? Color(white: 0.25).opacity(0.6) : Color.clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .scaleEffect(isCurrentWorkspace ? 1.04 : 1.0)
-                            .animation(.spring(response: 0.25, dampingFraction: 0.65), value: isCurrentWorkspace)
-                            .onTapGesture {
-                                previewManager.switchToWorkspace(ws)
-                            }
+                            .frame(height: max(dynamicAppsHeight - 32, 64))
+                        }
+                        .padding(.top, 16)
+                        .padding(.bottom, 12)
+                        .padding(.horizontal, 12)
+                        .frame(width: 110)
+                        .background(isSelected ? Color(white: 0.25).opacity(0.6) : Color.clear, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .scaleEffect(isSelected ? 1.04 : 1.0)
+                        .onTapGesture {
+                            previewManager.switchToWorkspace(ws)
                         }
                     }
-                    .padding(.bottom, 20)
                 }
+                .padding(.vertical, 20)
                 .padding(.horizontal, 20)
                 .background(VisualEffectBlur(material: .hudWindow, blendingMode: .withinWindow))
                 .background(Color(nsColor: .windowBackgroundColor).opacity(0.3))
@@ -142,7 +167,6 @@ struct WindowColumn: View {
             in: RoundedRectangle(cornerRadius: 16, style: .continuous)
         )
         .scaleEffect(isSelected ? 1.04 : 1.0)
-        .animation(.spring(response: 0.25, dampingFraction: 0.65), value: isSelected)
     }
 }
 

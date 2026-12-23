@@ -20,8 +20,34 @@ struct GestureManagerApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     
     var body: some Scene {
+        MenuBarExtra {
+            WindowManagerMenuView()
+        } label: {
+            Image(systemName: "hand.draw")
+        }
+        .menuBarExtraStyle(.menu)
+
         Settings {
             EmptyView()
+        }
+    }
+}
+
+struct WindowManagerMenuView: View {
+    @AppStorage(WindowManagerKind.defaultsKey) private var windowManagerKind: WindowManagerKind = .aerospace
+
+    var body: some View {
+        Picker("Window Manager", selection: $windowManagerKind) {
+            ForEach(WindowManagerKind.allCases) { kind in
+                Text(kind.displayName).tag(kind)
+            }
+        }
+        .pickerStyle(.inline)
+
+        Divider()
+
+        Button("Quit GestureManager") {
+            NSApp.terminate(nil)
         }
     }
 }
@@ -77,23 +103,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             let y = rawFrame.minY + (rawFrame.height - targetSize.height) / 2.2
             
             panel.setFrame(NSRect(x: x, y: y, width: targetSize.width, height: targetSize.height), display: true, animate: false)
-            panel.alphaValue = 0
+
+            // No fade: the switcher appears immediately.
+            panel.alphaValue = 1
             panel.orderFrontRegardless()
-            
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.10
-                panel.animator().alphaValue = 1.0
-            }
         }
     }
     
     private func hidePreviewWindow() {
-        guard let panel = previewWindow else { return }
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.15
-            panel.animator().alphaValue = 0
-        }, completionHandler: {
-            panel.orderOut(nil)
-        })
+        // No fade: the switcher disappears immediately.
+        previewWindow?.orderOut(nil)
     }
 }
